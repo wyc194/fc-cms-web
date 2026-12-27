@@ -33,11 +33,12 @@
           <div class="editor-main">
             <el-card class="main-card" shadow="never">
               <el-form-item label="文章标题" prop="title">
-                <el-input 
-                  v-model="form.title" 
-                  placeholder="请输入文章标题" 
-                  size="large" 
+                <el-input
+                  v-model="form.title"
+                  placeholder="请输入文章标题"
+                  size="large"
                   class="title-input"
+                  @blur="onTitleBlur"
                 />
               </el-form-item>
               <el-form-item label="文章内容" prop="content">
@@ -156,6 +157,36 @@
                     resize="none"
                   />
                 </el-form-item>
+                <el-form-item label="SEO 与链接">
+                  <div class="seo-block">
+                    <div class="seo-row">
+                      <el-input
+                        v-model="form.slug"
+                        placeholder="URL 别名，留空按标题生成"
+                        size="small"
+                        class="slug-input"
+                      />
+                      <el-button size="small" @click="generateSlugFromTitle()">从标题生成</el-button>
+                    </div>
+                    <div class="slug-preview" v-if="form.slug">
+                      预览：/article/{{ form.slug }}
+                    </div>
+                    <el-input
+                      v-model="form.seoDescription"
+                      type="textarea"
+                      :rows="2"
+                      placeholder="SEO 描述（搜索结果摘要，建议 80-160 字），留空用文章摘要"
+                      resize="none"
+                      class="seo-textarea"
+                    />
+                    <el-input
+                      v-model="form.seoKeywords"
+                      placeholder="SEO 关键词，英文逗号分隔，留空用标题+标签"
+                      size="small"
+                      class="seo-textarea"
+                    />
+                  </div>
+                </el-form-item>
                 <el-form-item label="更多设置">
                   <div class="setting-item">
                     <span>置顶文章</span>
@@ -220,9 +251,39 @@ const form = reactive({
   categoryId: undefined as number | undefined,
   summary: '',
   thumbnail: '',
+  slug: '',
+  seoDescription: '',
+  seoKeywords: '',
   published: false,
   top: false
 })
+
+// --- slug 前端预览（查重与随机后缀由后端负责） ---
+const containsCJK = (s: string) => /[\u4e00-\u9fff]/.test(s)
+const slugify = (input: string) =>
+  input
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9\u4e00-\u9fff]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+
+const generateSlugFromTitle = (silent = false) => {
+  const title = form.title?.trim()
+  if (!title) {
+    if (!silent) ElMessage.warning('请先输入文章标题')
+    return
+  }
+  form.slug = slugify(title)
+  if (!silent) {
+    ElMessage.success(containsCJK(title)
+      ? '已生成预览；保存时后端会保证唯一并追加随机后缀'
+      : '已生成预览')
+  }
+}
+
+const onTitleBlur = () => {
+  if (!form.slug && form.title?.trim()) generateSlugFromTitle(true)
+}
 
 // --- 自动保存本地缓存逻辑 ---
 const CACHE_KEY_PREFIX = 'article_edit_cache_'
@@ -237,6 +298,9 @@ const saveToCache = () => {
     categoryId: form.categoryId,
     summary: form.summary,
     thumbnail: form.thumbnail,
+    slug: form.slug,
+    seoDescription: form.seoDescription,
+    seoKeywords: form.seoKeywords,
     selectedTagNames: selectedTagNames.value,
     timestamp: Date.now()
   }
@@ -270,6 +334,9 @@ const checkAndRestoreCache = () => {
         form.categoryId = data.categoryId || form.categoryId
         form.summary = data.summary || form.summary
         form.thumbnail = data.thumbnail || form.thumbnail
+        form.slug = data.slug || form.slug
+        form.seoDescription = data.seoDescription || form.seoDescription
+        form.seoKeywords = data.seoKeywords || form.seoKeywords
         selectedTagNames.value = data.selectedTagNames || selectedTagNames.value
         ElMessage.success('已恢复缓存内容')
       }).catch(() => {
@@ -419,6 +486,9 @@ onMounted(async () => {
           categoryId: article.category?.id,
           summary: article.summary || '',
           thumbnail: article.thumbnail || '',
+          slug: article.slug || '',
+          seoDescription: article.seoDescription || '',
+          seoKeywords: article.seoKeywords || '',
           published: article.published,
           top: article.top
         })
@@ -456,9 +526,12 @@ const handleDownload = () => {
     '---',
     `title: ${form.title}`,
     `date: ${new Date().toISOString()}`,
+    `slug: ${form.slug}`,
     `categories: [${form.categoryId}]`,
     `tags: [${selectedTagNames.value.join(', ')}]`,
     `summary: ${form.summary}`,
+    `description: ${form.seoDescription}`,
+    `keywords: ${form.seoKeywords}`,
     '---',
     '',
     form.content
@@ -994,4 +1067,35 @@ const saveArticle = async (published: boolean) => {
 }
 .fade-transform-enter-from { opacity: 0; transform: translateY(20px); }
 .fade-transform-leave-to { opacity: 0; transform: translateY(-20px); }
+
+/* --- SEO 与链接区块 --- */
+.seo-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.seo-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.slug-input {
+  flex: 1;
+}
+
+.slug-preview {
+  font-size: 12px;
+  color: #64748b;
+  font-family: monospace;
+  word-break: break-all;
+  background-color: #f8fafc;
+  padding: 4px 8px;
+  border-radius: 4px;
+}
+
+.seo-textarea {
+  width: 100%;
+}
 </style>

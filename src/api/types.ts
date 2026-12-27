@@ -68,6 +68,10 @@ export interface Article {
   renderedContent?: string
   summary?: string
   thumbnail?: string
+  slug?: string
+  seoDescription?: string
+  seoKeywords?: string
+  publicUrl: string
   viewCount: number
   commentCount: number
   likeCount: number

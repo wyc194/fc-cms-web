@@ -146,7 +146,7 @@ import { useRouter } from 'vue-router'
 import { articleApi } from '@/api/article'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Plus, Download, Delete, Refresh } from '@element-plus/icons-vue'
-import type { Article, Tag } from '@/api/types'
+import type { Article, Tag, Category } from '@/api/types'
 import { useResponsive } from '@/composables/useResponsive'
 import { validateFile } from '@/utils/uploadValidator'
 
@@ -294,34 +294,59 @@ const handleImport = async (file: any) => {
     let title = file.name.replace('.md', '')
     let body = content
     let tags: string[] = []
-    
-    // 简单的 Frontmatter 解析
+    let slug = ''
+    let summary = ''
+    let seoDescription = ''
+    let seoKeywords = ''
+    let categoryId: number | undefined
+
+    // Frontmatter 解析：逐行匹配 key，字段与「导出 MD」对齐
     if (content.startsWith('---')) {
       const parts = content.split('---')
       if (parts.length >= 3) {
         const headerText = parts[1] || ''
         body = parts.slice(2).join('---').trim()
-        
-        // 解析标题
-        const titleMatch = headerText.match(/title:\s*(.*)/)
-        if (titleMatch && titleMatch[1]) {
-          title = titleMatch[1].replace(/['\"]/g, '').trim()
+
+        const kv: Record<string, string> = {}
+        // 仅剥除包裹用的成对引号，保留值内部引号
+        const unquote = (val: string) => {
+          const wrapped = val.match(/^(['"])(.*)\1$/)
+          return (wrapped?.[2] ?? val).trim()
         }
-        
-        // 解析标签
-        const tagsMatch = headerText.match(/tags:\s*\[(.*)\]/)
-        if (tagsMatch && tagsMatch[1]) {
-          tags = tagsMatch[1].split(',').map(t => t.trim())
+        for (const line of headerText.split('\n')) {
+          const m = line.match(/^([A-Za-z_]\w*)\s*:\s*(.*)$/)
+          if (m && m[1] && m[2] !== undefined) {
+            kv[m[1]] = unquote(m[2])
+          }
+        }
+        const parseList = (val: string) =>
+          val.replace(/^\[|\]$/g, '').split(',').map(s => s.trim()).filter(Boolean)
+
+        if (kv.title) title = kv.title
+        if (kv.tags) tags = parseList(kv.tags)
+        slug = kv.slug || ''
+        summary = kv.summary || ''
+        seoDescription = kv.seoDescription || kv.description || ''
+        seoKeywords = kv.seoKeywords || kv.keywords || ''
+        if (kv.categories) {
+          // categories: [分类ID]，取第一个
+          const first = parseList(kv.categories)[0]
+          if (first && /^\d+$/.test(first)) categoryId = Number(first)
         }
       }
     }
-    
+
     loading.value = true
     try {
       await articleApi.saveArticle({
         title,
         content: body,
         tags: tags.map(name => ({ name } as Tag)), // 转换为 Tag 格式
+        slug: slug || undefined,
+        summary: summary || undefined,
+        seoDescription: seoDescription || undefined,
+        seoKeywords: seoKeywords || undefined,
+        category: categoryId ? ({ id: categoryId } as Category) : undefined,
         published: false
       })
       ElMessage.success(`成功导入文章：${title}`)
